@@ -64,6 +64,7 @@ import androidx.navigation.navArgument
 import com.example.ui.theme.InvoiceProTheme
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.auth
@@ -145,15 +146,26 @@ private fun InvoiceProRoot(
     personalizedAds: Boolean,
     prefsRepo: SettingsPreferencesRepository,
 ) {
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) {
+        FirebaseApp.getApps(context.applicationContext).isNotEmpty() ||
+            runCatching { FirebaseApp.initializeApp(context.applicationContext) != null }.getOrDefault(false)
+    }
     var checkingSplash by remember { mutableStateOf(true) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember(isFirebaseReady) {
+        mutableStateOf(if (isFirebaseReady) Firebase.auth.currentUser else null)
+    }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) {
+            return@DisposableEffect onDispose { }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        val auth = Firebase.auth
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     when {
@@ -161,7 +173,11 @@ private fun InvoiceProRoot(
             SplashScreen(onFinishedChecking = { checkingSplash = false })
         }
         currentUser == null -> {
-            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+            AuthScreen(
+                onAuthSuccess = {
+                    if (isFirebaseReady) currentUser = Firebase.auth.currentUser
+                }
+            )
         }
         else -> {
             val user = currentUser!!
