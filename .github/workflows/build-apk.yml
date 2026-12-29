@@ -31,11 +31,58 @@ jobs:
           test -f "./gradle/wrapper/gradle-wrapper.jar" || { echo "::error::Missing gradle-wrapper.jar"; exit 1; }
           test -f "./app/build.gradle.kts" || { echo "::error::Missing app/build.gradle.kts"; exit 1; }
 
+      - name: Configure & verify Firebase (google-services.json)
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
           if [ -f "./app/google-services.json" ]; then
             echo "Firebase configuration detected at app/google-services.json."
+          elif [ -n "${GOOGLE_SERVICES_JSON_SECRET}" ]; then
+            TRIMMED_SECRET="${GOOGLE_SERVICES_JSON_SECRET#"${GOOGLE_SERVICES_JSON_SECRET%%[![:space:]]*}"}"
+            case "${TRIMMED_SECRET}" in
+              \{*)
+                printf '%s' "${TRIMMED_SECRET}" > ./app/google-services.json
+                ;;
+              *)
+                printf '%s' "${GOOGLE_SERVICES_JSON_SECRET}" | tr -d '\r\n' | base64 -d > ./app/google-services.json
+                ;;
+            esac
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           else
-            echo "::warning::app/google-services.json not found. Build will continue using passthrough strategy."
+            echo "::error title=Missing Firebase Config::app/google-services.json is missing. Add it to your private repo or create a GitHub Actions secret named GOOGLE_SERVICES_JSON with the contents of google-services.json from Firebase Console (Project: gen-lang-client-0697952425, App: com.aistudio.invoicepro.vkrpmz)."
+            exit 1
           fi
+
+          python3 - <<'PY'
+          import json, sys
+          try:
+              with open("app/google-services.json", "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception as exc:
+              print(f"::error::app/google-services.json is not valid JSON: {exc}")
+              sys.exit(1)
+
+          expected_pkg = "com.aistudio.invoicepro.vkrpmz"
+          clients = data.get("client", [])
+          matching = [
+              c for c in clients
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == expected_pkg
+          ]
+          if not matching:
+              print(f"::error::app/google-services.json does not contain package '{expected_pkg}'.")
+              sys.exit(1)
+
+          has_web_client = any(
+              o.get("client_type") == 3 and o.get("client_id")
+              for c in matching
+              for o in c.get("oauth_client", [])
+          )
+          if not has_web_client:
+              print("::error::app/google-services.json is missing a Web OAuth client (client_type: 3). Enable Google Sign-In in Firebase Console and re-download google-services.json.")
+              sys.exit(1)
+
+          print("Verified app/google-services.json matches package and includes Web OAuth client (default_web_client_id will be generated).")
+          PY
 
           chmod +x ./gradlew
           echo "Gradle Wrapper ready:"
