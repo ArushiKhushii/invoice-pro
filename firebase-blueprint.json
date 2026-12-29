@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, business identity, and monotonically increasing invoice sequence counter.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "name": {
+          "type": "string",
+          "description": "User full display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL from Google account."
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Registered business or trade name."
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Business owner name."
+        },
+        "businessAddress": {
+          "type": "string",
+          "description": "Business street address."
+        },
+        "businessPhone": {
+          "type": "string",
+          "description": "Business phone number."
+        },
+        "businessEmail": {
+          "type": "string",
+          "description": "Business billing email address."
+        },
+        "gstin": {
+          "type": "string",
+          "description": "Optional GSTIN or tax registration number."
+        },
+        "logoBase64": {
+          "type": "string",
+          "description": "Optional compressed JPEG business logo encoded in Base64 (<= 200KB)."
+        },
+        "invoicePrefix": {
+          "type": "string",
+          "description": "Prefix for generated invoice numbers (e.g. INV)."
+        },
+        "nextInvoiceSeq": {
+          "type": "integer",
+          "description": "Monotonically increasing sequence number for unique non-reusable invoice IDs."
+        },
+        "currencySymbol": {
+          "type": "string",
+          "description": "Currency symbol displayed on invoices (e.g. ₹ or $)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp. Clients must submit FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "name", "email", "nextInvoiceSeq", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Customer invoice record with line items, GST calculation, and payment tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this invoice."
+        },
+        "invoiceNumber": {
+          "type": "string",
+          "description": "Unique human-readable invoice ID (e.g. INV-2026-0001)."
+        },
+        "invoiceSeq": {
+          "type": "integer",
+          "description": "Monotonic integer sequence matching invoice generation order."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer full name or company name."
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Optional customer phone number."
+        },
+        "customerEmail": {
+          "type": "string",
+          "description": "Optional customer email address."
+        },
+        "customerAddress": {
+          "type": "string",
+          "description": "Optional customer billing address."
+        },
+        "invoiceDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date invoice was issued."
+        },
+        "dueDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Payment due date."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list (1..50) of line items with name, description, quantity, unitPrice, and lineTotal."
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Sum of quantity * unitPrice across items."
+        },
+        "discount": {
+          "type": "number",
+          "description": "Flat discount amount applied before tax."
+        },
+        "gstPercent": {
+          "type": "number",
+          "description": "GST tax percentage (0..100)."
+        },
+        "tax": {
+          "type": "number",
+          "description": "Computed GST amount = (subtotal - discount) * gstPercent / 100."
+        },
+        "grandTotal": {
+          "type": "number",
+          "description": "Computed final amount = (subtotal - discount) + tax."
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["PAID", "PENDING", "OVERDUE"],
+          "description": "Invoice payment status."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional invoice notes or payment terms."
+        },
+        "currencySymbol": {
+          "type": "string",
+          "description": "Currency symbol snapshot used on this invoice."
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Snapshot of issuer business name."
+        },
+        "businessAddress": {
+          "type": "string",
+          "description": "Snapshot of issuer business address."
+        },
+        "businessPhone": {
+          "type": "string",
+          "description": "Snapshot of issuer business phone."
+        },
+        "businessEmail": {
+          "type": "string",
+          "description": "Snapshot of issuer business email."
+        },
+        "businessGstin": {
+          "type": "string",
+          "description": "Snapshot of issuer GSTIN."
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Lowercase search prefixes for invoice number, customer name, and phone."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp. Clients must submit FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "invoiceNumber",
+        "invoiceSeq",
+        "customerName",
+        "invoiceDate",
+        "dueDate",
+        "items",
+        "subtotal",
+        "discount",
+        "gstPercent",
+        "tax",
+        "grandTotal",
+        "paymentStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account, business profile, and monotonic invoice sequence counter."
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Private per-user invoices subcollection isolated to the owning UID."
+    }
+  }
+}

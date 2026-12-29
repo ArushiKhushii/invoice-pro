@@ -1,0 +1,6 @@
+{
+  "name": "InvoicePro",
+  "description": "Professional Android invoice generator with cloud sync, A4 PDF generation, WhatsApp sharing, search, and pagination.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

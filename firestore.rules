@@ -1,0 +1,169 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // --- UserProfile Validation ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 1 && data.email.size() <= 160 &&
+        data.nextInvoiceSeq is int && data.nextInvoiceSeq >= 1 && data.nextInvoiceSeq <= 10000000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isValidOptionalString(data, 'photoUrl', 500) &&
+        isValidOptionalString(data, 'businessName', 120) &&
+        isValidOptionalString(data, 'ownerName', 100) &&
+        isValidOptionalString(data, 'businessAddress', 300) &&
+        isValidOptionalString(data, 'businessPhone', 30) &&
+        isValidOptionalString(data, 'businessEmail', 160) &&
+        isValidOptionalString(data, 'gstin', 30) &&
+        isValidOptionalString(data, 'logoBase64', 200000) &&
+        isValidOptionalString(data, 'invoicePrefix', 12) &&
+        isValidOptionalString(data, 'currencySymbol', 8);
+    }
+
+    // --- Invoice Validation ---
+    function isValidInvoice(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 40 &&
+        data.invoiceSeq is int && data.invoiceSeq >= 1 && data.invoiceSeq <= 10000000 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.invoiceDate is timestamp &&
+        data.dueDate is timestamp &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
+        isValidNumber(data.subtotal, 0, 1000000000) &&
+        isValidNumber(data.discount, 0, 1000000000) &&
+        isValidNumber(data.gstPercent, 0, 100) &&
+        isValidNumber(data.tax, 0, 1000000000) &&
+        isValidNumber(data.grandTotal, 0, 1000000000) &&
+        data.paymentStatus is string && data.paymentStatus in ['PAID', 'PENDING', 'OVERDUE'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isValidOptionalString(data, 'customerPhone', 30) &&
+        isValidOptionalString(data, 'customerEmail', 160) &&
+        isValidOptionalString(data, 'customerAddress', 300) &&
+        isValidOptionalString(data, 'notes', 500) &&
+        isValidOptionalString(data, 'currencySymbol', 8) &&
+        isValidOptionalString(data, 'businessName', 120) &&
+        isValidOptionalString(data, 'businessAddress', 300) &&
+        isValidOptionalString(data, 'businessPhone', 30) &&
+        isValidOptionalString(data, 'businessEmail', 160) &&
+        isValidOptionalString(data, 'businessGstin', 30) &&
+        (!('searchTokens' in data) || (data.searchTokens is list && data.searchTokens.size() <= 60 && (data.searchTokens.size() == 0 || data.searchTokens[0] is string)));
+    }
+
+    // --- /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'name', 'email', 'nextInvoiceSeq', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'name', 'email', 'photoUrl', 'businessName', 'ownerName',
+          'businessAddress', 'businessPhone', 'businessEmail', 'gstin', 'logoBase64',
+          'invoicePrefix', 'nextInvoiceSeq', 'currencySymbol', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().nextInvoiceSeq >= existing().nextInvoiceSeq && (
+          // Action 1: Update business/user profile settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'email', 'photoUrl', 'businessName', 'ownerName', 'businessAddress',
+            'businessPhone', 'businessEmail', 'gstin', 'logoBase64', 'invoicePrefix',
+            'currencySymbol', 'updatedAt'
+          ]) ||
+          // Action 2: Atomically increment monotonic invoice sequence counter
+          incoming().diff(existing()).affectedKeys().hasOnly(['nextInvoiceSeq', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/invoices/{invoiceId} ---
+      match /invoices/{invoiceId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(invoiceId);
+        // Subcollection ownership is enforced by path wildcard {userId}; never reference existing() on list
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          incoming().keys().hasAll([
+            'userId', 'invoiceNumber', 'invoiceSeq', 'customerName', 'invoiceDate', 'dueDate',
+            'items', 'subtotal', 'discount', 'gstPercent', 'tax', 'grandTotal',
+            'paymentStatus', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'invoiceNumber', 'invoiceSeq', 'customerName', 'customerPhone',
+            'customerEmail', 'customerAddress', 'invoiceDate', 'dueDate', 'items',
+            'subtotal', 'discount', 'gstPercent', 'tax', 'grandTotal', 'paymentStatus',
+            'notes', 'currencySymbol', 'businessName', 'businessAddress', 'businessPhone',
+            'businessEmail', 'businessGstin', 'searchTokens', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidInvoice(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          isValidInvoice(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().invoiceNumber == existing().invoiceNumber &&
+          incoming().invoiceSeq == existing().invoiceSeq &&
+          incoming().createdAt == existing().createdAt && (
+            // Action 1: Edit invoice details & line items
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'customerPhone', 'customerEmail', 'customerAddress',
+              'invoiceDate', 'dueDate', 'items', 'subtotal', 'discount', 'gstPercent',
+              'tax', 'grandTotal', 'paymentStatus', 'notes', 'currencySymbol',
+              'businessName', 'businessAddress', 'businessPhone', 'businessEmail',
+              'businessGstin', 'searchTokens', 'updatedAt'
+            ]) ||
+            // Action 2: Quick payment status update
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(invoiceId);
+      }
+    }
+  }
+}
