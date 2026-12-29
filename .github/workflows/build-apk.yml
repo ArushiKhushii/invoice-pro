@@ -89,8 +89,15 @@ jobs:
           elif [ -f "./debug.keystore.base64" ]; then
             tr -d '\r\n' < ./debug.keystore.base64 | base64 -d > ./debug.keystore
             echo "Restored debug.keystore from debug.keystore.base64."
-          else
-            echo "::notice::debug.keystore.base64 not found; generating a standard debug keystore."
+          fi
+
+          if [ -f "./debug.keystore" ] && ! keytool -list -keystore ./debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            echo "::warning::Existing debug.keystore is unreadable or invalid; regenerating a standard debug keystore."
+            rm -f ./debug.keystore
+          fi
+
+          if [ ! -f "./debug.keystore" ]; then
+            echo "::notice::Generating a standard debug keystore."
             keytool -genkeypair \
               -keystore ./debug.keystore \
               -storepass android \
@@ -110,8 +117,15 @@ jobs:
       - name: Build Debug APK
         id: build_apk
         run: |
+          set -o pipefail
+          sed -i 's/\r$//' ./gradlew
+          chmod +x ./gradlew
           echo "=== Starting Gradle assembleDebug ==="
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            --stacktrace 2>&1 | tee /tmp/gradle-build.log
 
           APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
@@ -167,7 +181,7 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          echo "::error title=APK Build Failed::The assembleDebug build failed. Review the failed step logs above."
+          echo "::error title=APK Build Failed::The assembleDebug build failed. See the error excerpt below or open the failed step logs."
           {
             echo "## Android Debug APK Build Failed"
             echo ""
@@ -179,5 +193,10 @@ jobs:
             printf '| **Commit** | `%s` |\n' "$COMMIT_SHA"
             printf '| **Trigger** | `%s` |\n' "$EVENT_NAME"
             echo ""
-            echo "Open the failing step above to inspect the Gradle or SDK error logs."
+            if [ -f /tmp/gradle-build.log ]; then
+              echo "### Error Excerpt"
+              echo '```text'
+              grep -n -C 5 -E "FAILURE:|What went wrong:|> Task .* FAILED|^e: " /tmp/gradle-build.log | head -n 60 || tail -n 40 /tmp/gradle-build.log
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
