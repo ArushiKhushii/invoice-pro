@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -36,6 +39,42 @@ private fun resolveWebClientId(context: Context): String? {
     } catch (_: Exception) {
         null
     }
+}
+
+@Suppress("DEPRECATION")
+private fun getAppSigningSha1(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signingInfo = info.signingInfo ?: return null
+        val sig = if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners.firstOrNull()
+        } else {
+            signingInfo.signingCertificateHistory.firstOrNull()
+        }
+        sig?.toByteArray()
+    } else {
+        pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            .signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+
+    MessageDigest.getInstance("SHA-1")
+        .digest(certBytes)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
+private fun isGoogleConfigErrorMessage(raw: String?): Boolean {
+    val lower = raw?.lowercase().orEmpty()
+    return lower.contains("28444") ||
+        lower.contains("developer") ||
+        lower.contains("console") ||
+        lower.contains("reauth") ||
+        lower.contains("mismatch") ||
+        lower.contains("configuration") ||
+        lower.contains("not configured") ||
+        lower.contains("error 10") ||
+        lower.contains("code: 10") ||
+        lower.contains("failed")
 }
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
@@ -134,12 +173,28 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val rawMsg = e.message.orEmpty()
+            if (isGoogleConfigErrorMessage(rawMsg)) {
+                val sha1 = getAppSigningSha1(context)
+                val sha1Hint = if (sha1 != null) "\nAPK SHA-1: $sha1" else ""
+                onAuthError(
+                    "Google Sign-In configuration error. Add this APK's SHA-1 fingerprint to Firebase Console and re-download google-services.json.$sha1Hint"
+                )
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign-in failed. Please try again.")
+            val rawMsg = e.localizedMessage ?: "Sign-in failed. Please try again."
+            if (isGoogleConfigErrorMessage(rawMsg)) {
+                val sha1 = getAppSigningSha1(context)
+                val sha1Hint = if (sha1 != null) "\nAPK SHA-1: $sha1" else ""
+                onAuthError("$rawMsg$sha1Hint")
+            } else {
+                onAuthError(rawMsg)
+            }
         }
     }
 }
