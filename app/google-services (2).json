@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "339929865632",
+    "project_id": "gen-lang-client-0697952425",
+    "storage_bucket": "gen-lang-client-0697952425.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:339929865632:android:a4f7492753ef0db63bd8c5",
+        "android_client_info": {
+          "package_name": "com.aistudio.invoicepro.vkrpmz"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "339929865632-93o9ti7f2c6gm7o49q503aj92vlapc47.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.invoicepro.vkrpmz",
+            "certificate_hash": "d83e2752d80fccf34084bc40b55c8670e5fd686c"
+          }
+        },
+        {
+          "client_id": "339929865632-hm58770pg61iiuofev8c619f8r60t4ug.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.invoicepro.vkrpmz",
+            "certificate_hash": "cd6e2cdd0324be76596ee062d418bc74a842e578"
+          }
+        },
+        {
+          "client_id": "339929865632-89jb39blp0rekafh4opn2tldkmq1bamb.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnjwwNeAnBM93AoW7r4-LNnpldDsUog8g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "339929865632-89jb39blp0rekafh4opn2tldkmq1bamb.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
